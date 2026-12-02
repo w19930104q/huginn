@@ -1,13 +1,14 @@
 require 'agents_exporter'
 
 class ScenariosController < ApplicationController
+  include ScenarioShareConcern
   include SortableTable
   skip_before_action :authenticate_user!, only: :export
 
   def index
     set_table_sort sorts: %w[name public], default: { name: :asc }
 
-    @scenarios = current_user.scenarios.reorder(table_sort).page(params[:page])
+    @scenarios = current_user.all_viewable_scenarios.reorder(table_sort).page(params[:page])
 
     respond_to do |format|
       format.html
@@ -25,7 +26,7 @@ class ScenariosController < ApplicationController
   end
 
   def show
-    @scenario = current_user.scenarios.find(params[:id])
+    @scenario = current_user.all_viewable_scenarios.find(params[:id])
 
     set_table_sort sorts: %w[name last_check_at last_event_at last_receive_at], default: { name: :asc }
     @agents = @scenario.agents.preload(:scenarios, :controllers).reorder(table_sort).page(params[:page])
@@ -37,7 +38,7 @@ class ScenariosController < ApplicationController
   end
 
   def share
-    @scenario = current_user.scenarios.find(params[:id])
+    @scenario = current_user.all_viewable_scenarios.find(params[:id])
 
     respond_to do |format|
       format.html
@@ -47,7 +48,7 @@ class ScenariosController < ApplicationController
 
   def export
     @scenario = Scenario.find(params[:id])
-    raise ActiveRecord::RecordNotFound unless @scenario.public? || (current_user && current_user.id == @scenario.user_id)
+    raise ActiveRecord::RecordNotFound unless @scenario.public? || (current_user && @scenario.viewable_by?(current_user))
 
     @exporter = AgentsExporter.new(name: @scenario.name,
                                    description: @scenario.description,
@@ -62,7 +63,7 @@ class ScenariosController < ApplicationController
   end
 
   def edit
-    @scenario = current_user.scenarios.find(params[:id])
+    @scenario = current_user.all_viewable_scenarios.find(params[:id])
 
     respond_to do |format|
       format.html
@@ -85,7 +86,10 @@ class ScenariosController < ApplicationController
   end
 
   def update
-    @scenario = current_user.scenarios.find(params[:id])
+    @scenario = current_user.all_viewable_scenarios.find(params[:id])
+    unless @scenario.editable_by?(current_user)
+      raise ActiveRecord::RecordNotFound
+    end
 
     respond_to do |format|
       if @scenario.update(scenario_params)
@@ -99,7 +103,10 @@ class ScenariosController < ApplicationController
   end
 
   def enable_or_disable_all_agents
-    @scenario = current_user.scenarios.find(params[:id])
+    @scenario = current_user.all_viewable_scenarios.find(params[:id])
+    unless @scenario.editable_by?(current_user)
+      raise ActiveRecord::RecordNotFound
+    end
 
     @scenario.agents.update_all(disabled: params[:scenario][:disabled] == 'true')
     respond_to do |format|

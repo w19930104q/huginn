@@ -4,6 +4,8 @@ class Scenario < ActiveRecord::Base
   belongs_to :user, counter_cache: :scenario_count, inverse_of: :scenarios
   has_many :scenario_memberships, dependent: :destroy, inverse_of: :scenario
   has_many :agents, through: :scenario_memberships, inverse_of: :scenarios
+  has_many :scenario_shares, dependent: :destroy, inverse_of: :scenario
+  has_many :shared_users, through: :scenario_shares, source: :user
 
   validates_presence_of :name, :user
 
@@ -32,6 +34,26 @@ class Scenario < ActiveRecord::Base
     @icons ||= YAML.load_file(Rails.root.join('config/icons.yml'))
   end
 
+  def shared_with?(user)
+    return false unless user
+    scenario_shares.exists?(user_id: user.id)
+  end
+ 
+  def role_for(user)
+    return 'owner' if user_id == user.id
+    scenario_shares.find_by(user_id: user.id)&.role
+  end
+ 
+  def editable_by?(user)
+    return true if user_id == user.id
+    scenario_shares.exists?(user_id: user.id, role: 'editor')
+  end
+ 
+  def viewable_by?(user)
+    return true if user_id == user.id
+    scenario_shares.exists?(user_id: user.id)
+  end
+ 
   private
 
   def unique_agent_ids

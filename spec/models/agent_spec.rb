@@ -200,6 +200,30 @@ describe Agent do
       expect { expect(agent.credential("aws_secret")).to eq("foo") }.to change { count }.by(1)
       expect { expect(agent.credential("aws_secret")).to eq("foo") }.not_to change { count }
     end
+ 
+    context 'when agent belongs to a scenario' do
+      let(:owner) { users(:bob) }
+      let(:other_user) { users(:jane) }
+      let(:scenario) { scenarios(:bob_weather) }
+      let(:scenario_agent) { agents(:bob_weather_agent) }
+ 
+      it "resolves credentials from the scenario owner, not the agent owner" do
+        expect(scenario.user).to eq(owner)
+        expect(scenario_agent.user).to eq(owner)
+        expect(scenario_agent.credential_owner).to eq(owner)
+      end
+ 
+      it "uses scenario owner credentials even when triggered by a shared user" do
+        scenario.scenario_shares.create!(user: other_user, role: 'editor')
+        expect(scenario_agent.credential_owner).to eq(owner)
+ 
+        owner_value = owner.user_credentials.find_by(credential_name: 'aws_secret').credential_value
+        other_value = other_user.user_credentials.find_by(credential_name: 'aws_secret').credential_value
+        expect(owner_value).not_to eq(other_value)
+        expect(scenario_agent.credential('aws_secret')).to eq(owner_value)
+        expect(scenario_agent.credential('aws_secret')).not_to eq(other_value)
+      end
+    end
   end
 
   describe "changes to type" do

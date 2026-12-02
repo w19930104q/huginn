@@ -34,6 +34,8 @@ class User < ActiveRecord::Base
   has_many :logs, through: :agents, class_name: "AgentLog"
   has_many :scenarios, inverse_of: :user, dependent: :destroy
   has_many :services, -> { by_name('asc') }, dependent: :destroy
+  has_many :scenario_shares, dependent: :destroy
+  has_many :shared_scenarios, through: :scenario_shares, source: :scenario
 
   def available_services
     Service.available_to_user(self).by_name
@@ -98,5 +100,20 @@ class User < ActiveRecord::Base
 
   def undefined_agents
     agents.where(type: undefined_agent_types).select('id, schedule, events_count, type as undefined')
+  end
+ 
+  def all_viewable_scenarios
+    Scenario.where(id: scenarios.select(:id)).or(Scenario.where(id: shared_scenarios.select(:id)))
+  end
+ 
+  def accessible_agents
+    Agent.where(<<~SQL, user_id: id)
+      agents.user_id = :user_id
+      OR agents.id IN (
+        SELECT sm.agent_id FROM scenario_memberships sm
+        INNER JOIN scenario_shares ss ON ss.scenario_id = sm.scenario_id
+        WHERE ss.user_id = :user_id
+      )
+    SQL
   end
 end

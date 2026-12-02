@@ -171,10 +171,14 @@ class Agent < ActiveRecord::Base
     if @credential_cache.has_key?(name)
       @credential_cache[name]
     else
-      @credential_cache[name] = user.user_credentials.where(credential_name: name).first.try(:credential_value)
+      @credential_cache[name] = credential_owner.user_credentials.where(credential_name: name).first.try(:credential_value)
     end
   end
 
+  def credential_owner
+    scenarios.first&.user || user
+  end
+ 
   def reload(...)
     @credential_cache = {}
     super

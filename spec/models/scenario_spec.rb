@@ -107,4 +107,71 @@ describe Scenario do
       expect { scenarios(:jane_weather).destroy_with_mode('all_agents') }.to change(Agent, :count).by(-2)
     end
   end
+ 
+  context 'scenario sharing' do
+    let(:owner) { users(:bob) }
+    let(:other_user) { users(:jane) }
+    let(:scenario) { scenarios(:bob_weather) }
+ 
+    before do
+      scenario.scenario_shares.create!(user: other_user, role: 'viewer')
+    end
+ 
+    describe '#shared_with?' do
+      it 'returns true for a shared user' do
+        expect(scenario.shared_with?(other_user)).to be true
+      end
+ 
+      it 'returns false for the owner' do
+        expect(scenario.shared_with?(owner)).to be false
+      end
+ 
+      it 'returns false for a non-shared user' do
+        expect(scenario.shared_with?(User.new(id: 999))).to be false
+      end
+    end
+ 
+    describe '#role_for' do
+      it "returns 'owner' for the scenario owner" do
+        expect(scenario.role_for(owner)).to eq('owner')
+      end
+ 
+      it 'returns the share role for a shared user' do
+        expect(scenario.role_for(other_user)).to eq('viewer')
+      end
+ 
+      it 'returns nil for a non-shared user' do
+        expect(scenario.role_for(User.new(id: 999))).to be_nil
+      end
+    end
+ 
+    describe '#editable_by?' do
+      it 'returns true for the owner' do
+        expect(scenario.editable_by?(owner)).to be true
+      end
+ 
+      it 'returns false for a viewer' do
+        expect(scenario.editable_by?(other_user)).to be false
+      end
+ 
+      it 'returns true for an editor' do
+        scenario.scenario_shares.find_by(user: other_user).update!(role: 'editor')
+        expect(scenario.editable_by?(other_user)).to be true
+      end
+    end
+ 
+    describe '#viewable_by?' do
+      it 'returns true for the owner' do
+        expect(scenario.viewable_by?(owner)).to be true
+      end
+ 
+      it 'returns true for a viewer' do
+        expect(scenario.viewable_by?(other_user)).to be true
+      end
+ 
+      it 'returns false for a non-shared user' do
+        expect(scenario.viewable_by?(User.new(id: 999))).to be false
+      end
+    end
+  end
 end

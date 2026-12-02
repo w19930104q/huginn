@@ -211,7 +211,7 @@ module Agents
     end
 
     def set_credential(name, value)
-      c = user.user_credentials.find_or_initialize_by(credential_name: name)
+      c = credential_owner.user_credentials.find_or_initialize_by(credential_name: name)
       c.credential_value = value
       c.save!
     end

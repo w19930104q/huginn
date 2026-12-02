@@ -54,6 +54,8 @@ Rails.application.routes.draw do
       get :export
       put :enable_or_disable_all_agents
     end
+ 
+    resources :scenario_shares, only: [:create, :destroy], path: 'shares', as: :shares
 
     resource :diagram, :only => [:show]
   end

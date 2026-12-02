@@ -2,6 +2,7 @@ class AgentsController < ApplicationController
   include DotHelper
   include ActionView::Helpers::TextHelper
   include SortableTable
+  include ScenarioShareConcern
   helper_method :agent_filter_params
 
   def index
@@ -21,7 +22,7 @@ class AgentsController < ApplicationController
       @agents = @agents.where(disabled: false)
     end
 
-    @filter_scenarios = current_user.scenarios.order(:name)
+    @filter_scenarios = current_user.all_viewable_scenarios.order(:name)
     @filter_services = current_user.services.order(:name)
     @scenario_counts = @agents.reorder(nil).joins(:scenario_memberships).group("scenario_memberships.scenario_id").count
     @all_agents_count = @agents.count
@@ -30,7 +31,7 @@ class AgentsController < ApplicationController
     if params[:without_scenario].present? || params[:scenario_id] == "none"
       @agents = @agents.where.missing(:scenario_memberships)
     elsif params[:scenario_id].present?
-      @scenario = current_user.scenarios.find(params[:scenario_id])
+      @scenario = current_user.all_viewable_scenarios.find(params[:scenario_id])
       @agents = @agents.where(id: @scenario.agents.select(:id))
     end
     @agents = @agents.page(params[:page])
@@ -52,7 +53,7 @@ class AgentsController < ApplicationController
   end
 
   def handle_details_post
-    @agent = current_user.agents.find(params[:id])
+    @agent = current_user.accessible_agents.find(params[:id])
     if @agent.respond_to?(:handle_details_post)
       result = Agent.with_execution_lock(@agent.id) { |agent|
         agent.handle_details_post(params)
@@ -65,7 +66,7 @@ class AgentsController < ApplicationController
   end
 
   def run
-    @agent = current_user.agents.find(params[:id])
+    @agent = current_user.accessible_agents.find(params[:id])
     Agent.async_check(@agent.id)
 
     respond_to do |format|
@@ -102,7 +103,7 @@ class AgentsController < ApplicationController
   end
 
   def reemit_events
-    @agent = current_user.agents.find(params[:id])
+    @agent = current_user.accessible_agents.find(params[:id])
 
     AgentReemitJob.perform_later(@agent, @agent.most_recent_event.id,
                                  params[:delete_old_events] == '1') if @agent.most_recent_event
@@ -114,7 +115,7 @@ class AgentsController < ApplicationController
   end
 
   def remove_events
-    @agent = current_user.agents.find(params[:id])
+    @agent = current_user.accessible_agents.find(params[:id])
     @agent.events.delete_all
 
     respond_to do |format|
@@ -137,7 +138,7 @@ class AgentsController < ApplicationController
   end
 
   def destroy_memory
-    @agent = current_user.agents.find(params[:id])
+    @agent = current_user.accessible_agents.find(params[:id])
     @agent.update!(memory: {})
 
     respond_to do |format|
@@ -147,7 +148,7 @@ class AgentsController < ApplicationController
   end
 
   def show
-    @agent = current_user.agents.find(params[:id])
+    @agent = current_user.accessible_agents.find(params[:id])
 
     respond_to do |format|
       format.html
@@ -175,7 +176,7 @@ class AgentsController < ApplicationController
   end
 
   def edit
-    @agent = current_user.agents.find(params[:id])
+    @agent = current_user.accessible_agents.find(params[:id])
     initialize_presenter
   end
 
@@ -195,7 +196,7 @@ class AgentsController < ApplicationController
   end
 
   def update
-    @agent = current_user.agents.find(params[:id])
+    @agent = current_user.accessible_agents.find(params[:id])
 
     respond_to do |format|
       if update_agent
