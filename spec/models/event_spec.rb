@@ -76,50 +76,66 @@ describe Event do
   end
 
   describe ".cleanup_expired!" do
-    it "removes any Events whose expired_at date is non-null and in the past, updating Agent counter caches" do
-      half_hour_event = agents(:jane_weather_agent).create_event expires_at: 20.minutes.from_now
-      one_hour_event = agents(:bob_weather_agent).create_event expires_at: 1.hours.from_now
-      two_hour_event = agents(:jane_weather_agent).create_event expires_at: 2.hours.from_now
-      three_hour_event = agents(:jane_weather_agent).create_event expires_at: 3.hours.from_now
-      non_expiring_event = agents(:bob_weather_agent).create_event({})
+    describe "for agents not in any scenario" do
+      it "removes expired events and updates Agent counter caches" do
+        half_hour_event = agents(:jane_website_agent).create_event expires_at: 20.minutes.from_now
+        one_hour_event = agents(:bob_website_agent).create_event expires_at: 1.hours.from_now
+        two_hour_event = agents(:jane_website_agent).create_event expires_at: 2.hours.from_now
+        three_hour_event = agents(:jane_website_agent).create_event expires_at: 3.hours.from_now
+        non_expiring_event = agents(:bob_website_agent).create_event({})
 
-      initial_bob_count = agents(:bob_weather_agent).reload.events_count
-      initial_jane_count = agents(:jane_weather_agent).reload.events_count
+        initial_bob_count = agents(:bob_website_agent).reload.events_count
+        initial_jane_count = agents(:jane_website_agent).reload.events_count
 
-      current_time = Time.now
-      allow(Time).to receive(:now) { current_time }
+        current_time = Time.now
+        allow(Time).to receive(:now) { current_time }
 
-      Event.cleanup_expired!
-      expect(Event.find_by_id(half_hour_event.id)).not_to be_nil
-      expect(Event.find_by_id(one_hour_event.id)).not_to be_nil
-      expect(Event.find_by_id(two_hour_event.id)).not_to be_nil
-      expect(Event.find_by_id(three_hour_event.id)).not_to be_nil
-      expect(Event.find_by_id(non_expiring_event.id)).not_to be_nil
-      expect(agents(:bob_weather_agent).reload.events_count).to eq(initial_bob_count)
-      expect(agents(:jane_weather_agent).reload.events_count).to eq(initial_jane_count)
+        Event.cleanup_expired!
+        expect(Event.find_by_id(half_hour_event.id)).not_to be_nil
+        expect(Event.find_by_id(one_hour_event.id)).not_to be_nil
+        expect(Event.find_by_id(two_hour_event.id)).not_to be_nil
+        expect(Event.find_by_id(three_hour_event.id)).not_to be_nil
+        expect(Event.find_by_id(non_expiring_event.id)).not_to be_nil
+        expect(agents(:bob_website_agent).reload.events_count).to eq(initial_bob_count)
+        expect(agents(:jane_website_agent).reload.events_count).to eq(initial_jane_count)
 
-      current_time = 119.minutes.from_now # move almost 2 hours into the future
-      Event.cleanup_expired!
-      expect(Event.find_by_id(half_hour_event.id)).to be_nil
-      expect(Event.find_by_id(one_hour_event.id)).to be_nil
-      expect(Event.find_by_id(two_hour_event.id)).not_to be_nil
-      expect(Event.find_by_id(three_hour_event.id)).not_to be_nil
-      expect(Event.find_by_id(non_expiring_event.id)).not_to be_nil
-      expect(agents(:bob_weather_agent).reload.events_count).to eq(initial_bob_count - 1)
-      expect(agents(:jane_weather_agent).reload.events_count).to eq(initial_jane_count - 1)
+        current_time = 119.minutes.from_now
+        Event.cleanup_expired!
+        expect(Event.find_by_id(half_hour_event.id)).to be_nil
+        expect(Event.find_by_id(one_hour_event.id)).to be_nil
+        expect(Event.find_by_id(two_hour_event.id)).not_to be_nil
+        expect(Event.find_by_id(three_hour_event.id)).not_to be_nil
+        expect(Event.find_by_id(non_expiring_event.id)).not_to be_nil
+        expect(agents(:bob_website_agent).reload.events_count).to eq(initial_bob_count - 1)
+        expect(agents(:jane_website_agent).reload.events_count).to eq(initial_jane_count - 1)
 
-      current_time = 2.minutes.from_now # move 2 minutes further into the future
-      Event.cleanup_expired!
-      expect(Event.find_by_id(two_hour_event.id)).to be_nil
-      expect(Event.find_by_id(three_hour_event.id)).not_to be_nil
-      expect(Event.find_by_id(non_expiring_event.id)).not_to be_nil
-      expect(agents(:bob_weather_agent).reload.events_count).to eq(initial_bob_count - 1)
-      expect(agents(:jane_weather_agent).reload.events_count).to eq(initial_jane_count - 2)
+        current_time = 2.minutes.from_now
+        Event.cleanup_expired!
+        expect(Event.find_by_id(two_hour_event.id)).to be_nil
+        expect(Event.find_by_id(three_hour_event.id)).not_to be_nil
+        expect(Event.find_by_id(non_expiring_event.id)).not_to be_nil
+        expect(agents(:bob_website_agent).reload.events_count).to eq(initial_bob_count - 1)
+        expect(agents(:jane_website_agent).reload.events_count).to eq(initial_jane_count - 2)
+      end
+    end
+
+    describe "for agents in a scenario" do
+      it "preserves expired events from scenario-bound agents" do
+        scenario_event = agents(:bob_weather_agent).create_event expires_at: 1.minute.ago
+        unscoped_event = agents(:bob_website_agent).create_event expires_at: 1.minute.ago
+
+        current_time = Time.now
+        allow(Time).to receive(:now) { current_time }
+
+        Event.cleanup_expired!
+        expect(Event.find_by_id(scenario_event.id)).not_to be_nil
+        expect(Event.find_by_id(unscoped_event.id)).to be_nil
+      end
     end
 
     it "doesn't touch Events with no expired_at" do
       event = Event.new
-      event.agent = agents(:jane_weather_agent)
+      event.agent = agents(:jane_website_agent)
       event.expires_at = nil
       event.save!
 
@@ -135,8 +151,8 @@ describe Event do
 
     it "always keeps the latest Event regardless of its expires_at value only if the database is MySQL" do
       Event.delete_all
-      event1 = agents(:jane_weather_agent).create_event expires_at: 1.minute.ago
-      event2 = agents(:bob_weather_agent).create_event expires_at: 1.minute.ago
+      event1 = agents(:jane_website_agent).create_event expires_at: 1.minute.ago
+      event2 = agents(:bob_website_agent).create_event expires_at: 1.minute.ago
 
       Event.cleanup_expired!
       case ActiveRecord::Base.connection.adapter_name

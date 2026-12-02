@@ -3,5 +3,6 @@ class AgentCleanupExpiredJob < ActiveJob::Base
 
   def perform
     Event.cleanup_expired!
+    ControlLink.cleanup_orphaned!
   end
 end

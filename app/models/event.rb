@@ -81,10 +81,19 @@ class Event < ActiveRecord::Base
 
   # Look for Events whose `expires_at` is present and in the past.  Remove those events and then update affected Agents'
   # `events_counts` cache columns.  This method is called by bin/schedule.rb periodically.
+  #
+  # Only expires events belonging to agents that are not part of any Scenario,
+  # so that scenario-bound data is preserved.
   def self.cleanup_expired!
     transaction do
-      affected_agents = Event.expired.group("agent_id").pluck(:agent_id)
-      Event.to_expire.delete_all
+      scoped_agent_ids = Agent.joins(:scenario_memberships).pluck('agents.id').uniq
+      if scoped_agent_ids.any?
+        affected_agents = Event.expired.where.not(agent_id: scoped_agent_ids).group("agent_id").pluck(:agent_id)
+        Event.to_expire.where.not(agent_id: scoped_agent_ids).delete_all
+      else
+        affected_agents = Event.expired.group("agent_id").pluck(:agent_id)
+        Event.to_expire.delete_all
+      end
       Agent.where(id: affected_agents).update_all "events_count = (select count(*) from events where agent_id = agents.id)"
     end
   end

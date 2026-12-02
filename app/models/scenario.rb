@@ -20,9 +20,13 @@ class Scenario < ActiveRecord::Base
   def destroy_with_mode(mode)
     case mode
     when 'all_agents'
-      Agent.destroy(agents.pluck(:id))
+      agent_ids = agents.pluck(:id)
+      Agent.destroy(agent_ids)
+      ControlLink.cleanup_orphaned!
     when 'unique_agents'
-      Agent.destroy(unique_agent_ids)
+      agent_ids = unique_agent_ids
+      Agent.destroy(agent_ids)
+      ControlLink.cleanup_orphaned!
     end
 
     destroy
