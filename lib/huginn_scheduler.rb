@@ -61,7 +61,7 @@ class Rufus::Scheduler
         job.scheduler_agent_id = agent_id
 
         if scheduler_agent = job.scheduler_agent
-          Agent.with_execution_lock(scheduler_agent.id) { |agent| agent.control! }
+          Agent.with_execution_lock(scheduler_agent.id) { |agent| agent.control!(job.previous_time) }
         else
           puts "Unscheduling SchedulerAgent##{job.scheduler_agent_id} (disabled or deleted)"
           job.unschedule

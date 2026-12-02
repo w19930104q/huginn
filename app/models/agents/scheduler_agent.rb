@@ -81,6 +81,7 @@ module Agents
     def default_options
       super.update({
         'schedule' => '0 * * * *',
+        'timezone' => '',
       })
     end
 
@@ -101,10 +102,89 @@ module Agents
       else
         errors.add(:base, "schedule is missing")
       end
+
+      if (tz = options['timezone']).present?
+        begin
+          ActiveSupport::TimeZone.new(tz) or raise ArgumentError
+        rescue ArgumentError
+          errors.add(:base, "invalid timezone")
+        end
+      end
     end
 
     before_save do
       self.memory.delete('scheduled_at') if self.options_changed?
+      self.memory.delete('executed_cron_times') if self.options_changed?
+    end
+
+    MAX_EXECUTED_CRON_TIMES = 200
+
+    def effective_timezone
+      if (tz = options['timezone']).present?
+        tz
+      elsif (user_tz = user.timezone).present? && user_tz != 'UTC'
+        user_tz
+      else
+        Time.zone.name
+      end
+    end
+
+    def resolve_cron_time(cron_time)
+      return nil unless cron_time
+
+      tz = ActiveSupport::TimeZone.new(effective_timezone)
+      cron_time.in_time_zone(tz)
+    end
+
+    def control!(cron_time = nil)
+      if cron_time
+        resolved_time = resolve_cron_time(cron_time)
+        time_key = resolved_time.to_i.to_s
+        executed = memory['executed_cron_times'] || []
+
+        if executed.include?(time_key)
+          log "Skipping duplicate execution at #{resolved_time}"
+          return
+        end
+
+        executed = (executed + [time_key]).last(MAX_EXECUTED_CRON_TIMES)
+        memory['executed_cron_times'] = executed
+        save!
+      end
+
+      super()
+    end
+
+    def executed_cron_times
+      (memory['executed_cron_times'] || []).map { |t| Time.zone.at(t.to_i) }
+    end
+
+    def missed_executions_since(last_known_time)
+      return [] unless last_known_time
+
+      tz = ActiveSupport::TimeZone.new(effective_timezone)
+      cron = Fugit::Cron.new(options['schedule'])
+      return [] unless cron
+
+      missed = []
+      cursor = last_known_time
+      now = Time.now.in_time_zone(tz)
+
+      50.times do
+        cursor = cron.next_time(cursor)
+        break unless cursor
+
+        cursor_in_tz = cursor.in_time_zone(tz)
+        break if cursor_in_tz >= now
+
+        time_key = cursor_in_tz.to_i.to_s
+        executed = memory['executed_cron_times'] || []
+        unless executed.include?(time_key)
+          missed << cursor_in_tz
+        end
+      end
+
+      missed
     end
   end
 end

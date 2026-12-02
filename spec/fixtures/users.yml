@@ -5,6 +5,7 @@ bob:
   username: bob
   invitation_code: <%= User::INVITATION_CODES.last %>
   scenario_count: 1
+  timezone: "Pacific Time (US & Canada)"
 
 jane:
   email: "jane@example.com"
@@ -12,3 +13,4 @@ jane:
   invitation_code: <%= User::INVITATION_CODES.last %>
   scenario_count: 1
   admin: true
+  timezone: "Asia/Shanghai"

@@ -1,5 +1,7 @@
 # Huginn is designed to be a multi-User system.  Users have many Agents (and Events created by those Agents).
 class User < ActiveRecord::Base
+  TIMEZONES = ActiveSupport::TimeZone.all.map(&:name).sort.freeze
+
   devise :database_authenticatable, :registerable,
          :recoverable, :rememberable, :trackable,
          :validatable, :lockable, :omniauthable,
@@ -17,6 +19,12 @@ class User < ActiveRecord::Base
             format: {
               with: /\A[a-zA-Z0-9_-]{3,190}\Z/,
               message: "can only contain letters, numbers, underscores, and dashes, and must be between 3 and 190 characters in length."
+            }
+  validates :timezone,
+            presence: true,
+            inclusion: {
+              in: TIMEZONES,
+              message: "is not a valid timezone"
             }
   validates :invitation_code,
             inclusion: {
@@ -98,5 +106,9 @@ class User < ActiveRecord::Base
 
   def undefined_agents
     agents.where(type: undefined_agent_types).select('id, schedule, events_count, type as undefined')
+  end
+
+  def timezone_object
+    ActiveSupport::TimeZone.new(timezone)
   end
 end

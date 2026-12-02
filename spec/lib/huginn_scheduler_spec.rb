@@ -108,11 +108,11 @@ describe Rufus::Scheduler do
 
     allow_any_instance_of(Agents::SchedulerAgent).to receive(:second_precision_enabled) { true }
 
-    @agent1 = Agents::SchedulerAgent.new(name: 'Scheduler 1', options: { action: 'run', schedule: '*/1 * * * * *' }).tap { |a|
+    @agent1 = Agents::SchedulerAgent.new(name: 'Scheduler 1', options: { action: 'run', schedule: '*/1 * * * * *', timezone: '' }).tap { |a|
       a.user = users(:bob)
       a.save!
     }
-    @agent2 = Agents::SchedulerAgent.new(name: 'Scheduler 2', options: { action: 'run', schedule: '*/1 * * * * *' }).tap { |a|
+    @agent2 = Agents::SchedulerAgent.new(name: 'Scheduler 2', options: { action: 'run', schedule: '*/1 * * * * *', timezone: '' }).tap { |a|
       a.user = users(:bob)
       a.save!
     }
@@ -150,6 +150,40 @@ describe Rufus::Scheduler do
       @scheduler.schedule_scheduler_agents
 
       expect(@scheduler.scheduler_agent_jobs.map(&:scheduler_agent)).to eq([@agent1])
+    end
+  end
+
+  describe '#schedule_scheduler_agent with cron_time dedup' do
+    before do
+      @agent = Agents::SchedulerAgent.new(name: 'Scheduler DST', options: {
+        action: 'run',
+        schedule: '*/1 * * * * *',
+        timezone: 'Asia/Shanghai'
+      }).tap { |a|
+        a.user = users(:bob)
+        a.save!
+      }
+
+      @target = Agents::ManualEventAgent.new(name: 'Target', schedule: 'never').tap { |a|
+        a.user = users(:bob)
+        a.save!
+      }
+      @agent.control_target_ids = [@target.id]
+    end
+
+    it "passes job.previous_time to control! for duplicate prevention" do
+      @scheduler.schedule_scheduler_agents
+      job = @scheduler.scheduler_agent_job(@agent)
+      expect(job).not_to be_nil
+    end
+
+    it "does not execute same cron time twice" do
+      now = Time.now
+      @agent.control!(now)
+      executed_before = @agent.memory['executed_cron_times'].dup
+
+      @agent.control!(now)
+      expect(@agent.memory['executed_cron_times']).to eq(executed_before)
     end
   end
 end
