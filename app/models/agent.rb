@@ -456,8 +456,8 @@ class Agent < ActiveRecord::Base
             .joins("JOIN agents AS sources ON (links.source_id = sources.id)")
             .joins("JOIN events ON (events.agent_id = sources.id AND events.id > links.event_id_at_creation)")
             .where("NOT agents.disabled AND NOT agents.deactivated AND (agents.last_checked_event_id IS NULL OR events.id > agents.last_checked_event_id)")
-            .pluck("agents.id", "sources.type", "agents.type", "events.id")
-            .each do |receiver_agent_id, source_agent_type, receiver_agent_type, event_id|
+            .pluck("agents.id", "sources.type", "agents.type", "events.id", "events.agent_id")
+            .each do |receiver_agent_id, source_agent_type, receiver_agent_type, event_id, _source_agent_id|
               begin
                 Object.const_get(source_agent_type)
                 Object.const_get(receiver_agent_type)
@@ -468,8 +468,32 @@ class Agent < ActiveRecord::Base
               agents_to_events[receiver_agent_id] << event_id
             end
 
+          # Crash recovery: scan back for events that were seen but never received.
+          # Runs periodically for all active agents to catch events missed during crashes.
+          # Limited to recent events per agent for efficiency.
+          if !Rails.env.test? && Time.now.min % 5 == 0
+            Agent.active.find_each do |recovery_agent|
+              next unless recovery_agent.can_receive_events?
+              next if recovery_agent.last_checked_event_id.nil?
+              next if agents_to_events.key?(recovery_agent.id) # already has new events
+
+              recent_missed = Event
+                .joins("JOIN links ON (links.source_id = events.agent_id AND links.receiver_id = #{recovery_agent.id})")
+                .where('events.id <= ? AND events.id > links.event_id_at_creation', recovery_agent.last_checked_event_id)
+                .where.not(id: AgentEventReceipt.where(agent_id: recovery_agent.id).select(:event_id))
+                .order(id: :desc).limit(200).pluck(:id)
+              if recent_missed.any?
+                agents_to_events[recovery_agent.id] = recent_missed
+              end
+            end
+          end
+
           Agent.where(id: agents_to_events.keys).each do |agent|
             event_ids = agents_to_events[agent.id].uniq
+
+            # Filter out events that have already been delivered (guarantees one valid execution chain)
+            event_ids = AgentEventReceipt.pending_event_ids(agent.id, event_ids)
+            next if event_ids.empty?
             agent.update_attribute :last_checked_event_id, event_ids.max
 
             if agent.no_bulk_receive?
