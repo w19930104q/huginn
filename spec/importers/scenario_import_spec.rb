@@ -282,12 +282,14 @@ describe ScenarioImport do
           expect(trigger_agent.options).to eq(trigger_agent_options)
         end
 
-        it "creates new Agents, even if one already exists with the given guid (so that we don't overwrite a user's work outside of the scenario)" do
+        it "reuses an existing Agent if one already exists with the given guid, and adds it to the scenario" do
           agents(:bob_weather_agent).update_attribute :guid, "a-weather-agent"
 
           expect {
             scenario_import.import
-          }.to change { users(:bob).agents.count }.by(2)
+          }.to change { users(:bob).agents.count }.by(1)
+
+          expect(agents(:bob_weather_agent).scenarios).to include(scenario_import.scenario)
         end
 
         context "when the schema_version is less than 1" do

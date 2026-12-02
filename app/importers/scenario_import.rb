@@ -57,61 +57,64 @@ class ScenarioImport
   end
 
   def import(options = {})
-    success = true
-    guid = parsed_data['guid']
-    description = parsed_data['description']
-    name = parsed_data['name']
-    links = parsed_data['links']
-    control_links = parsed_data['control_links'] || []
-    tag_fg_color = parsed_data['tag_fg_color']
-    tag_bg_color = parsed_data['tag_bg_color']
-    icon = parsed_data['icon']
-    source_url = parsed_data['source_url'].presence || nil
-    @scenario = user.scenarios.where(:guid => guid).first_or_initialize
-    unless @scenario.update(name: name, description: description,
-                            source_url: source_url, public: false,
-                            tag_fg_color: tag_fg_color,
-                            tag_bg_color: tag_bg_color,
-                            icon: icon)
-      errors.add(:base, "Errors when saving the Scenario: #{@scenario.errors.full_messages.to_sentence}")
-      return false
-    end
-
-    unless options[:skip_agents]
-      created_agents = agent_diffs.map do |agent_diff|
-        agent = agent_diff.agent || Agent.build_for_type("Agents::" + agent_diff.type.incoming, user)
-        agent.guid = agent_diff.guid.incoming
-        agent.attributes = { :name => agent_diff.name.updated,
-                             :disabled => agent_diff.disabled.updated, # == "true"
-                             :options => agent_diff.options.updated,
-                             :scenario_ids => [@scenario.id] }
-        agent.schedule = agent_diff.schedule.updated if agent_diff.schedule.present?
-        agent.keep_events_for = agent_diff.keep_events_for.updated if agent_diff.keep_events_for.present?
-        agent.propagate_immediately = agent_diff.propagate_immediately.updated if agent_diff.propagate_immediately.present? # == "true"
-        agent.service_id = agent_diff.service_id.updated if agent_diff.service_id.present?
-        unless agent.save
-          success = false
-          errors.add(:base, "Errors when saving '#{agent_diff.name.incoming}': #{agent.errors.full_messages.to_sentence}")
-        end
-        agent
+    ActiveRecord::Base.transaction do
+      success = true
+      guid = parsed_data['guid']
+      description = parsed_data['description']
+      name = parsed_data['name']
+      links = parsed_data['links']
+      control_links = parsed_data['control_links'] || []
+      tag_fg_color = parsed_data['tag_fg_color']
+      tag_bg_color = parsed_data['tag_bg_color']
+      icon = parsed_data['icon']
+      source_url = parsed_data['source_url'].presence || nil
+      @scenario = user.scenarios.where(:guid => guid).first_or_initialize
+      unless @scenario.update(name: name, description: description,
+                              source_url: source_url, public: false,
+                              tag_fg_color: tag_fg_color,
+                              tag_bg_color: tag_bg_color,
+                              icon: icon)
+        errors.add(:base, "Errors when saving the Scenario: #{@scenario.errors.full_messages.to_sentence}")
+        raise ActiveRecord::Rollback
       end
 
-      if success
-        links.each do |link|
-          receiver = created_agents[link['receiver']]
-          source = created_agents[link['source']]
-          receiver.sources << source unless receiver.sources.include?(source)
+      unless options[:skip_agents]
+        created_agents = agent_diffs.map do |agent_diff|
+          agent = agent_diff.agent || find_existing_agent(agent_diff)
+          agent.guid = agent_diff.guid.incoming
+          agent.attributes = { :name => agent_diff.name.updated,
+                               :disabled => agent_diff.disabled.updated,
+                               :options => agent_diff.options.updated,
+                               :scenario_ids => (agent.scenario_ids + [@scenario.id]).uniq }
+          agent.schedule = agent_diff.schedule.updated if agent_diff.schedule.present?
+          agent.keep_events_for = agent_diff.keep_events_for.updated if agent_diff.keep_events_for.present?
+          agent.propagate_immediately = agent_diff.propagate_immediately.updated if agent_diff.propagate_immediately.present?
+          agent.service_id = agent_diff.service_id.updated if agent_diff.service_id.present?
+          unless agent.save
+            success = false
+            errors.add(:base, "Errors when saving '#{agent_diff.name.incoming}': #{agent.errors.full_messages.to_sentence}")
+          end
+          agent
         end
 
-        control_links.each do |control_link|
-          controller = created_agents[control_link['controller']]
-          control_target = created_agents[control_link['control_target']]
-          controller.control_targets << control_target unless controller.control_targets.include?(control_target)
+        if success
+          links.each do |link|
+            receiver = created_agents[link['receiver']]
+            source = created_agents[link['source']]
+            receiver.sources << source unless receiver.sources.include?(source)
+          end
+
+          control_links.each do |control_link|
+            controller = created_agents[control_link['controller']]
+            control_target = created_agents[control_link['control_target']]
+            controller.control_targets << control_target unless controller.control_targets.include?(control_target)
+          end
         end
       end
-    end
 
-    success
+      raise ActiveRecord::Rollback unless success
+      success
+    end
   end
 
   def scenario
@@ -119,6 +122,15 @@ class ScenarioImport
   end
 
   protected
+
+  def find_existing_agent(agent_diff)
+    guid = agent_diff.guid&.incoming
+    if guid.present?
+      existing_agent = user.agents.find_by(guid: guid)
+      return existing_agent if existing_agent
+    end
+    Agent.build_for_type("Agents::" + agent_diff.type.incoming, user)
+  end
 
   def parse_file
     if data.blank? && file.present?
